@@ -3,25 +3,27 @@ resolver = "3"
 members = ["crates/*", "tools/bench", "tools/mock-upstream"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/christianivanov/resguardo"
 authors = ["Christian Ivanov del Real"]
+# Released as binaries and a container image (GitHub Releases, ghcr.io), not on crates.io.
+publish = false
 
 # Internal crates, added here only once some crate uses them. Allowed edges (Annex C):
 #   scan, policy, proto, audit -> core
 #   egress -> core, audit   (never scan or policy)
 #   resguardo (binary) -> all
 [workspace.dependencies]
-resguardo = { path = "crates/resguardo", version = "0.0.0" }
-resguardo-audit = { path = "crates/resguardo-audit", version = "0.0.0" }
-resguardo-core = { path = "crates/resguardo-core", version = "0.0.0" }
-resguardo-egress = { path = "crates/resguardo-egress", version = "0.0.0" }
-resguardo-mock-upstream = { path = "tools/mock-upstream", version = "0.0.0" }
-resguardo-policy = { path = "crates/resguardo-policy", version = "0.0.0" }
-resguardo-proto = { path = "crates/resguardo-proto", version = "0.0.0" }
-resguardo-scan = { path = "crates/resguardo-scan", version = "0.0.0" }
+resguardo = { path = "crates/resguardo", version = "0.1.0" }
+resguardo-audit = { path = "crates/resguardo-audit", version = "0.1.0" }
+resguardo-core = { path = "crates/resguardo-core", version = "0.1.0" }
+resguardo-egress = { path = "crates/resguardo-egress", version = "0.1.0" }
+resguardo-mock-upstream = { path = "tools/mock-upstream", version = "0.1.0" }
+resguardo-policy = { path = "crates/resguardo-policy", version = "0.1.0" }
+resguardo-proto = { path = "crates/resguardo-proto", version = "0.1.0" }
+resguardo-scan = { path = "crates/resguardo-scan", version = "0.1.0" }
 
 # External crates. Versions checked on crates.io on 2026-11-25 (base64, regex and
 # unicode-normalization on 2026-11-26).
