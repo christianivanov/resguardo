@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0 (unreleased)
+## v0.1.0 (2026-11-29)
 
 The first release: an egress boundary for LLM traffic between applications and the OpenAI and Anthropic APIs, or any OpenAI-compatible server.
 
@@ -29,4 +29,4 @@ The first release: an egress boundary for LLM traffic between applications and t
 
 ### Known limits
 
-See the [threat model](docs/THREAT_MODEL.md#7-explicitly-not-protected-in-v01).
+See the [threat model](https://github.com/christianivanov/resguardo/blob/v0.1.0/docs/THREAT_MODEL.md#7-explicitly-not-protected-in-v01).

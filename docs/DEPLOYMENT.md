@@ -13,13 +13,13 @@ As in [`lab/docker-compose.yml`](../lab/docker-compose.yml):
 - an `internal: true` network with the application and Resguardo: no route out;
 - a second network for Resguardo only, with access to the providers.
 
-The image (`Dockerfile`, target `runtime`) runs as a non-root user and keeps its data in `/data`. Mount the configuration read-only, and keep `/data` (log and keys) on a volume:
+The image, `ghcr.io/christianivanov/resguardo:0.1.0` (linux/amd64; built from the `Dockerfile`, target `runtime`), runs as a non-root user and keeps its data in `/data`. Mount the configuration read-only, and keep `/data` (log and keys) on a volume:
 
 ```console
 $ docker run --rm -v resguardo-data:/data -v $PWD/resguardo.toml:/etc/resguardo/resguardo.toml:ro \
-    resguardo init --config /etc/resguardo/resguardo.toml
+    ghcr.io/christianivanov/resguardo:0.1.0 init --config /etc/resguardo/resguardo.toml
 $ docker run -d --restart unless-stopped --network internal -v resguardo-data:/data \
-    -v $PWD/resguardo.toml:/etc/resguardo/resguardo.toml:ro resguardo
+    -v $PWD/resguardo.toml:/etc/resguardo/resguardo.toml:ro ghcr.io/christianivanov/resguardo:0.1.0
 ```
 
 ## Kubernetes
