@@ -1,0 +1,170 @@
+# Run only when a `v*` tag is pushed (milestone M6.6): builds the Linux and macOS binaries
+# and the container image, attests where each was built, and publishes the GitHub release.
+# Standard GitHub-hosted runners only, which are free for public repositories. Actions are
+# pinned by commit SHA, looked up with `git ls-remote` on 2026-11-29; the tag is in the
+# comment. The release itself is created with the `gh` CLI that the runner already has, so
+# no third-party action ever holds a token that can write to the repository.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: tag matches Cargo.toml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: compare
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "resguardo") | .version')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $version"; exit 1
+          fi
+          grep -q "^## $GITHUB_REF_NAME " CHANGELOG.md \
+            || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+
+  binaries:
+    name: build ${{ matrix.target }}
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Built on Ubuntu 24.04, so the Linux binaries need glibc 2.39 or newer.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.target }}
+      # No cache on purpose: a release is built from a clean state.
+      - run: cargo build --release --locked -p resguardo --target ${{ matrix.target }}
+      - name: package
+        shell: bash
+        run: |
+          name="resguardo-${GITHUB_REF_NAME#v}-${{ matrix.target }}"
+          mkdir -p "$name/config"
+          cp "target/${{ matrix.target }}/release/resguardo" "$name/"
+          strip "$name/resguardo"
+          cp LICENSE NOTICE README.md CHANGELOG.md "$name/"
+          cp config/resguardo.example.toml "$name/config/"
+          tar czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: resguardo-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: GitHub release
+    needs: binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the attestation with Sigstore
+      attestations: write # store the attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: checksums
+        working-directory: dist
+        run: sha256sum resguardo-*.tar.gz | tee SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/resguardo-*.tar.gz
+          create-storage-record: false # storage records exist only for organization repositories
+      - name: release notes
+        run: |
+          # The tag's section of CHANGELOG.md, without its heading.
+          awk -v tag="$GITHUB_REF_NAME" '
+            $0 ~ "^## " tag " " { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          cat >> notes.md <<EOF
+
+          ### Verify the download
+
+          \`\`\`console
+          \$ sha256sum --check --ignore-missing SHA256SUMS
+          \$ gh attestation verify resguardo-${GITHUB_REF_NAME#v}-<target>.tar.gz --repo ${GITHUB_REPOSITORY}
+          \`\`\`
+          EOF
+      - name: create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Resguardo $GITHUB_REF_NAME" --notes-file notes.md
+
+  image:
+    name: container image
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # sign the attestation with Sigstore
+      attestations: write # store the attestation
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # linux/amd64 only: building arm64 under emulation takes too long. The arm64 Linux
+      # binary is in the release.
+      - name: build
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          docker build --target runtime --platform linux/amd64 \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="$version" \
+            --label org.opencontainers.image.licenses=Apache-2.0 \
+            --label org.opencontainers.image.description="An egress boundary for LLM traffic" \
+            -t "$IMAGE:$version" -t "$IMAGE:latest" .
+      - name: push
+        id: push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:${GITHUB_REF_NAME#v}"
+          docker push "$IMAGE:latest"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${GITHUB_REF_NAME#v}")
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false # storage records exist only for organization repositories
