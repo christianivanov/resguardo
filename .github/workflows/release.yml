@@ -44,10 +44,12 @@ jobs:
       matrix:
         include:
           # Built on Ubuntu 24.04, so the Linux binaries need glibc 2.39 or newer.
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
+          # `native`: the runner has the target's architecture, so the tests and the built
+          # binary run there. x86_64-apple-darwin is cross-compiled on an arm64 runner.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, native: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, native: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, native: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, native: false }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -57,8 +59,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
+      # Nothing is published unless the whole test suite passes on each architecture
+      # that can run it.
+      - name: test
+        if: matrix.native
+        run: cargo test --workspace --locked
       # No cache on purpose: a release is built from a clean state.
       - run: cargo build --release --locked -p resguardo --target ${{ matrix.target }}
+      - name: the built binary runs and reports the tag's version
+        if: matrix.native
+        shell: bash
+        run: |
+          out=$("target/${{ matrix.target }}/release/resguardo" --version)
+          echo "$out"
+          [ "$out" = "resguardo ${GITHUB_REF_NAME#v}" ] || { echo "unexpected version output"; exit 1; }
       - name: package
         shell: bash
         run: |
