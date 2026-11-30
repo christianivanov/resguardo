@@ -71,30 +71,28 @@ def svg(timed):
     body = []
     y0 = PAD + 28 + LINE_H
 
-    # The prompt and the command, revealed by a clip that grows in steps (typing).
-    command_w = len(COMMAND) * CHAR_W
-    css.append(
-        f"@keyframes type{{0%{{width:0}}{pct(0.3)}{{width:0}}"
-        f"{pct(0.3 + TYPE_TIME)},100%{{width:{command_w:.1f}px}}}}"
-        f"#typing{{animation:type {total:.2f}s steps({len(COMMAND)},end) infinite}}"
-    )
-    body.append(f'<text x="{PAD}" y="{y0}" class="prompt">$</text>')
-    body.append(
-        f'<clipPath id="cmd"><rect id="typing" x="{PAD + 2 * CHAR_W}" y="{y0 - 15}" '
-        f'height="{LINE_H}" width="0"/></clipPath>'
-    )
-    body.append(
-        f'<text x="{PAD + 2 * CHAR_W}" y="{y0}" class="plain" clip-path="url(#cmd)">'
-        f"{html.escape(COMMAND)}</text>"
-    )
-
-    for i, (t, line) in enumerate(timed):
-        name = f"l{i}"
+    def appear(name, t):
+        """Hidden until t seconds into the loop, then shown until the loop restarts."""
         css.append(
             f"@keyframes {name}{{0%,{pct(t)}{{opacity:0}}"
             f"{pct(t + 0.01)},100%{{opacity:1}}}}"
             f".{name}{{opacity:0;animation:{name} {total:.2f}s step-end infinite}}"
         )
+
+    # The prompt and the command, typed one character at a time. Each character is its
+    # own <text> that appears by opacity, like the output lines: WebKit (Safari, and every
+    # iOS browser and app) does not repaint an animated clipPath when it shrinks back at
+    # the loop restart, and left typed letters on screen.
+    body.append(f'<text x="{PAD}" y="{y0}" class="prompt">$</text>')
+    for i, ch in enumerate(COMMAND):
+        name = f"c{i}"
+        appear(name, 0.3 + TYPE_TIME * (i + 1) / len(COMMAND))
+        x = PAD + (2 + i) * CHAR_W
+        body.append(f'<text x="{x:.1f}" y="{y0}" class="plain {name}">{html.escape(ch)}</text>')
+
+    for i, (t, line) in enumerate(timed):
+        name = f"l{i}"
+        appear(name, t)
         y = y0 + (i + 1) * LINE_H
         body.append(
             f'<text x="{PAD}" y="{y}" class="{style(line)} {name}">{html.escape(line)}</text>'
